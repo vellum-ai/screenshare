@@ -1,0 +1,12 @@
+{
+  "name": "screen-share",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Share a screen with your assistant, then save on-demand screenshots of it into the workspace.",
+  "license": "MIT",
+  "peerDependencies": {
+    "@vellumai/plugin-api": "^0.8.0"
+  },
+  "vellum": {}
+}
