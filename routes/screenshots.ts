@@ -11,7 +11,7 @@
  */
 
 import { readConfig } from "../src/config.js";
-import { getScreenshotsDir } from "../src/paths.js";
+import { ensureScreenshotsDir, getScreenshotsDir } from "../src/paths.js";
 import {
   decodeDataUrl,
   listScreenshots,
@@ -31,7 +31,7 @@ export async function GET(request: Request): Promise<Response> {
     ? Math.min(MAX_LIST_LIMIT, Math.max(1, Math.round(requested)))
     : DEFAULT_LIST_LIMIT;
 
-  const screenshots = await listScreenshots(limit);
+  const screenshots = await listScreenshots(getScreenshotsDir(), limit);
   return Response.json({
     directory: getScreenshotsDir(),
     count: screenshots.length,
@@ -79,13 +79,15 @@ export async function POST(request: Request): Promise<Response> {
       ? new Date(capturedAt)
       : new Date();
 
+  const dir = ensureScreenshotsDir();
   const saved = await saveScreenshot({
+    dir,
     image,
     capturedAt: stampedAt,
     label: typeof label === "string" ? label : undefined,
   });
 
-  const pruned = await pruneScreenshots(readConfig().retainCount);
+  const pruned = await pruneScreenshots(dir, readConfig().retainCount);
 
   return Response.json({ screenshot: saved, pruned }, { status: 201 });
 }

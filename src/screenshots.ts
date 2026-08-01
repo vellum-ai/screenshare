@@ -10,13 +10,17 @@
  * file and no index to keep in sync — the directory listing *is* the store.
  * That also means the files stay useful to anything that just reads the
  * workspace, not only to this plugin's own code.
+ *
+ * Every function here takes the store directory as an argument and imports
+ * nothing from `@vellumai/plugin-api`. That is deliberate: it keeps the module
+ * importable outside the daemon, which is what lets the screenshots skill's
+ * helper script reuse this exact code instead of reimplementing the listing
+ * order. In-daemon callers pass `getScreenshotsDir()` from `./paths.js`.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-
-import { ensureScreenshotsDir, getScreenshotsDir } from "./paths.js";
 
 /** Largest payload accepted from the app, before base64 decoding. */
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -40,7 +44,13 @@ export interface StoredScreenshot {
   /** Absolute path on disk. */
   path: string;
   sizeBytes: number;
-  /** File mtime as an ISO-8601 string. */
+  /**
+   * When the shutter fired, as an ISO-8601 string — recovered from the
+   * filename stamp, not from the file's mtime. The two are milliseconds apart
+   * in normal use, but the stamp is the moment the client reported and it
+   * survives the file being copied, restored, or synced, so it is the honest
+   * answer to "when was this taken".
+   */
   capturedAt: string;
 }
 
@@ -65,6 +75,35 @@ export function formatStamp(date: Date): string {
     `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
     `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
   );
+}
+
+/**
+ * Recover the capture moment from a filename's stamp, or null when the name
+ * carries no readable one.
+ *
+ * {@link formatStamp} writes local time, so the stamp is read back as local
+ * time. Validity is checked by re-formatting the parsed date and comparing: a
+ * nonsense stamp like month 13 would otherwise roll over into a plausible-but
+ * -wrong date rather than failing.
+ */
+export function parseStamp(filename: string): Date | null {
+  const match = /^screenshot-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(
+    filename,
+  );
+  if (!match) {
+    return null;
+  }
+  const [, year, month, day, hour, minute, second] = match;
+  const date = new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second),
+  );
+  const stamp = `${year}${month}${day}-${hour}${minute}${second}`;
+  return formatStamp(date) === stamp ? date : null;
 }
 
 /**
@@ -139,11 +178,11 @@ export function decodeDataUrl(dataUrl: unknown): DecodedImage {
   return { bytes, extension, mediaType };
 }
 
-/** List stored screenshots, newest first. */
+/** List stored screenshots in `dir`, newest first. */
 export async function listScreenshots(
+  dir: string,
   limit?: number,
 ): Promise<StoredScreenshot[]> {
-  const dir = getScreenshotsDir();
   let entries: string[];
   try {
     entries = await readdir(dir);
@@ -167,7 +206,9 @@ export async function listScreenshots(
         filename,
         path,
         sizeBytes: stat.size,
-        capturedAt: stat.mtime.toISOString(),
+        // The stamp is the reported shutter time; mtime is only a fallback for
+        // a name that somehow passed validation without one.
+        capturedAt: (parseStamp(filename) ?? stat.mtime).toISOString(),
       });
     } catch {
       // Raced with a delete; skip it.
@@ -181,14 +222,17 @@ export async function listScreenshots(
 }
 
 /**
- * Write a decoded capture into the store and return its record.
+ * Write a decoded capture into the store and return its record. Creates `dir`
+ * if the first capture arrives before anything else has.
  */
 export async function saveScreenshot(options: {
+  dir: string;
   image: DecodedImage;
   capturedAt: Date;
   label?: string;
 }): Promise<StoredScreenshot> {
-  const dir = ensureScreenshotsDir();
+  const dir = options.dir;
+  mkdirSync(dir, { recursive: true });
   const filename = buildFilename(
     dir,
     options.capturedAt,
@@ -209,8 +253,11 @@ export async function saveScreenshot(options: {
  * Delete the oldest screenshots beyond `retainCount`, so a long-running
  * workspace does not accumulate captures forever. Returns the names removed.
  */
-export async function pruneScreenshots(retainCount: number): Promise<string[]> {
-  const all = await listScreenshots();
+export async function pruneScreenshots(
+  dir: string,
+  retainCount: number,
+): Promise<string[]> {
+  const all = await listScreenshots(dir);
   const stale = all.slice(Math.max(0, retainCount));
   const removed: string[] = [];
   for (const entry of stale) {
