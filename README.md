@@ -25,13 +25,13 @@ Then open the **screen-share** app from the workspace panel.
 
 ## What's in the plugin
 
-| Surface                            | What it does                                                    |
-| ---------------------------------- | --------------------------------------------------------------- |
-| `apps/screen-share/`               | The two-button UI, compiled from `src/` to `dist/` by the host   |
-| `routes/screenshots.ts`            | `POST` saves a captured frame; `GET` lists what's stored         |
-| `routes/settings.ts`               | Serves the `config.json` values the app needs at runtime         |
-| `tools/screen_share_screenshot.ts` | Lets the assistant actually *look* at a screenshot you took     |
-| `hooks/init.ts`                    | Creates the screenshot directory on boot                         |
+| Surface                          | What it does                                                   |
+| -------------------------------- | -------------------------------------------------------------- |
+| `apps/screen-share/`             | The two-button UI, compiled from `src/` to `dist/` by the host  |
+| `routes/screenshots.ts`          | `POST` saves a captured frame; `GET` lists what's stored        |
+| `routes/settings.ts`             | Serves the `config.json` values the app needs at runtime        |
+| `skills/screen-share-screenshots/` | Teaches the assistant to find and look at a capture          |
+| `hooks/init.ts`                  | Creates the screenshot directory on boot                       |
 
 ### Where screenshots go
 
@@ -51,12 +51,25 @@ screenshots with it.
 ### Getting the assistant to look at one
 
 Saving a file into the workspace does not put it in front of the model, so the
-plugin ships one tool for that. Ask your assistant something like "what's on my
-screen?" or "read the error in the screenshot I just took" and it will call
-`screen_share_screenshot`, which returns the image as a content block a
-vision-capable model can see. With no argument it returns the most recent
-capture; it also reports the names of other recent ones so the assistant can ask
-for a specific screenshot.
+plugin ships a **skill** for that. Ask your assistant something like "what's on
+my screen?" or "read the error in the screenshot I just took" and it loads
+`screen-share-screenshots`, which tells it to list the captures and read the one
+you mean with the built-in `file_read` tool — that already returns PNGs as images
+for visual analysis.
+
+A skill rather than a tool, deliberately. A tool's name, description, and input
+schema sit in the model's context on *every* turn whether or not it is ever
+called, and looking at a screenshot is only occasionally relevant. A skill costs
+nothing until the conversation matches it, and it can carry judgement a schema
+can't: which capture "what's on my screen" means, when to read several, to quote
+error text verbatim, and not to guess when nothing has been captured yet.
+
+The skill's `scripts/list-screenshots.ts` prints the store newest-first as
+`<captured-at>  <size>  <absolute-path>`, so the assistant can hand a path
+straight to `file_read`. It reuses `src/screenshots.ts` for the listing rather
+than reimplementing the ordering, which is why that module takes its directory as
+an argument and imports nothing from the host — a skill script runs as a plain
+`bun` process, where `@vellumai/plugin-api` would not resolve.
 
 ## Configuration
 
