@@ -1,0 +1,9 @@
+# Build output — the plugin source watcher compiles apps/<app>/src into a
+# sibling dist/, which the host excludes from source fingerprinting.
+apps/*/dist/
+
+# Runtime-owned state. Saved screenshots live here; it is created on demand and
+# goes away with the plugin on uninstall.
+data/
+
+node_modules/

@@ -1,0 +1,17 @@
+{
+  "//": "Editor/typecheck config only. The host compiles this app with the esbuild CLI (--jsx=automatic --jsx-import-source=preact, react/react-dom aliased to preact/compat); these settings mirror those flags so local tooling agrees with the real build.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src"]
+}
