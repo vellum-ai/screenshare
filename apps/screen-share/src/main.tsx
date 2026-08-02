@@ -27,6 +27,8 @@ import {
 } from "./api.js";
 import {
   createCapturer,
+  diagnoseCapture,
+  type CaptureAvailability,
   type Capturer,
   type CaptureKind,
   type CaptureSource,
@@ -51,6 +53,12 @@ function errorMessage(err: unknown): string {
     if (err.name === "NotAllowedError") {
       return "Screen share was not started — the picker was dismissed, or the browser refused the request.";
     }
+    // "Invalid security origin". The up-front check should have caught this,
+    // so reaching it means the origin gate moved under us; say what it means
+    // rather than passing the raw string through.
+    if (err.name === "SecurityError") {
+      return `The browser refused the screen picker for this page's origin (${err.message}). Screen capture needs the app to be served from a real origin, which the workspace panel does not currently do.`;
+    }
     return err.message;
   }
   return String(err);
@@ -72,6 +80,10 @@ function formatTime(iso: string): string {
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [settings, setSettings] = useState<Settings>(FALLBACK_SETTINGS);
+  // Resolved once: whether the browser will run the picker for us at all, and
+  // if so from where. Checked up front so an impossible setup says why rather
+  // than handing the user a raw browser error after they click.
+  const [availability] = useState<CaptureAvailability>(diagnoseCapture);
   const [captureKind, setCaptureKind] = useState<CaptureKind | null>(null);
   const [source, setSource] = useState<CaptureSource | null>(null);
   const [remaining, setRemaining] = useState(0);
@@ -115,6 +127,9 @@ function App() {
   }, []);
 
   const startSharing = useCallback(async () => {
+    if (!availability.available) {
+      return;
+    }
     setError(null);
     setSaved(null);
 
@@ -128,7 +143,7 @@ function App() {
         );
       },
       onEnded: (reason) => reset(reason),
-    });
+    }, availability.kind);
     capturerRef.current = capturer;
     setCaptureKind(capturer.kind);
     setPhase("starting");
@@ -143,7 +158,7 @@ function App() {
       setPhase("idle");
       setError(errorMessage(err));
     }
-  }, [reset]);
+  }, [availability, reset]);
 
   const stopSharing = useCallback(() => {
     const capturer = capturerRef.current;
@@ -230,6 +245,12 @@ function App() {
         </p>
       </header>
 
+      {!availability.available ? (
+        <div class="banner banner-error">
+          <strong>{availability.reason}</strong>
+          <span class="banner-detail">{availability.detail}</span>
+        </div>
+      ) : null}
       {error ? <div class="banner banner-error">{error}</div> : null}
       {saved ? (
         <div class="banner banner-ok">
@@ -239,7 +260,9 @@ function App() {
       ) : null}
 
       <div class="stage" ref={stageRef}>
-        {!source ? (
+        {!availability.available ? (
+          <p class="stage-note">Screen capture is unavailable here.</p>
+        ) : !source ? (
           <p class="stage-note">
             {phase === "starting"
               ? inPopup
@@ -267,7 +290,7 @@ function App() {
           onClick={
             isSharing || phase === "starting" ? stopSharing : startSharing
           }
-          disabled={isBusy}
+          disabled={isBusy || !availability.available}
         >
           {isSharing || phase === "starting" ? "Stop sharing" : "Share screen"}
         </button>
@@ -286,7 +309,9 @@ function App() {
       </div>
 
       <p class="status">
-        {phase === "sharing" && source
+        {!availability.available
+          ? "Screenshots already saved are still listed below."
+          : phase === "sharing" && source
           ? `Sharing ${source.label}. Screenshots count down ${settings.countdownSeconds}s before the shutter.`
           : phase === "starting"
             ? "Waiting for you to choose what to share…"
