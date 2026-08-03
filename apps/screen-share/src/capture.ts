@@ -75,6 +75,46 @@ export interface Capturer {
 /** How long to wait for the capture window to hand back a frame. */
 const GRAB_TIMEOUT_MS = 20_000;
 
+/** Whether capture can work here at all, and if so where it has to happen. */
+export type CaptureAvailability =
+  | { available: true; kind: CaptureKind }
+  | { available: false; reason: string; detail: string };
+
+/**
+ * Whether this document has an origin a browser will run the screen picker for.
+ *
+ * The picker has to name the requester to the user ("… wants to share the
+ * contents of your screen"), so an *opaque* origin is refused outright —
+ * Chrome rejects with `SecurityError: Invalid security origin`. This gate is
+ * separate from Permissions Policy and stricter: satisfying `display-capture`
+ * does not get past it.
+ *
+ * The workspace panel renders apps from a `srcdoc` document in a sandboxed
+ * frame, which is an opaque origin, and a window opened onto `about:blank`
+ * inherits that origin — so escaping the sandbox does not escape this. Measured
+ * in Chromium against a replica of the panel's frame:
+ *
+ * | frame                                  | origin | policy | getDisplayMedia |
+ * | -------------------------------------- | ------ | ------ | --------------- |
+ * | srcdoc + sandbox (the panel today)     | null   | false  | policy error    |
+ * | srcdoc + sandbox + allow               | null   | true   | SecurityError   |
+ * | srcdoc + sandbox + same-origin + allow | null   | true   | SecurityError   |
+ * | escaped-sandbox popup from that frame  | null   | true   | SecurityError   |
+ * | src= URL + allow-same-origin           | real   | true   | resolves        |
+ *
+ * So the fix is a real origin, which only the host can grant. An opaque origin
+ * serializes as the string `"null"`.
+ */
+export function hasCapturableOrigin(): boolean {
+  try {
+    const origin =
+      typeof window.origin === "string" ? window.origin : location.origin;
+    return typeof origin === "string" && origin !== "null" && origin !== "";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether this document is allowed to call `getDisplayMedia()`.
  *
@@ -426,9 +466,51 @@ class PopupCapturer implements Capturer {
   }
 }
 
-/** Build the capturer this browser and host will actually permit. */
-export function createCapturer(events: CapturerEvents): Capturer {
+/**
+ * Work out whether capture is possible here, and where it has to happen.
+ *
+ * Two independent gates, in the order the browser applies them:
+ *
+ * 1. **Origin.** Opaque origins are refused by the picker outright, and nothing
+ *    the app can open escapes an opaque origin. If this fails, no path works.
+ * 2. **Permissions Policy.** `display-capture` defaults to a `self` allowlist,
+ *    which a cross-origin frame fails without an explicit `allow` attribute.
+ *    This one *is* escapable: a window the app opens is top-level, where the
+ *    feature resolves against the document's own origin.
+ *
+ * So a real origin with the permission means capture in-frame; a real origin
+ * without it means capture in an opened window; an opaque origin means neither.
+ */
+export function diagnoseCapture(): CaptureAvailability {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    return {
+      available: false,
+      reason: "This browser cannot capture the screen.",
+      detail:
+        "navigator.mediaDevices.getDisplayMedia is unavailable. Screen capture needs a current desktop browser over a secure connection.",
+    };
+  }
+
+  if (!hasCapturableOrigin()) {
+    return {
+      available: false,
+      reason: "Screen capture is not available in the workspace panel.",
+      detail:
+        'Apps are rendered from a srcdoc document in a sandboxed frame, which gives them an opaque origin, and browsers refuse to open the screen picker for one — Chrome reports "Invalid security origin". A window this app opens inherits that origin, so nothing the plugin can do escapes it. Unblocking it is a host change: serve app documents from a real URL instead of srcdoc, so the document has an actual origin.',
+    };
+  }
+
   return canCaptureInFrame()
+    ? { available: true, kind: "in-frame" }
+    : { available: true, kind: "popup" };
+}
+
+/** Build the capturer for whichever path {@link diagnoseCapture} allows. */
+export function createCapturer(
+  events: CapturerEvents,
+  kind: CaptureKind,
+): Capturer {
+  return kind === "in-frame"
     ? new InFrameCapturer(events)
     : new PopupCapturer(events);
 }

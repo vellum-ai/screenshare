@@ -85,33 +85,6 @@ your changes survive upgrades.
 Every value is clamped to a sane range and falls back to its default if it is
 missing or malformed, so a bad edit degrades rather than breaking capture.
 
-## How capture works, and why there's a capture window
-
-The workspace panel renders an app inside `<iframe sandbox="allow-scripts">` with
-no `allow="display-capture"` attribute. The `display-capture` permission's
-default allowlist is `self`, which a sandboxed frame's opaque origin does not
-match — so calling `getDisplayMedia()` from inside an app is refused by
-Permissions Policy, no matter what the user consents to.
-
-The sandbox does include `allow-popups-to-escape-sandbox`, which means a window
-the app opens is a *top-level* browsing context with no sandbox flags, where
-`display-capture` resolves against the document's own origin and is permitted.
-So on the path the panel actually exercises today, the plugin opens a small
-capture window to hold the picker and the `MediaStream`. That window is written
-into rather than navigated to, so it inherits the app's origin: the two talk over
-`postMessage` with no gateway URL to discover and no second round of auth. It
-shows a live preview and mirrors the countdown; both buttons stay in the app.
-
-The app checks Permissions Policy up front (`document.featurePolicy`) rather than
-trying `getDisplayMedia()` and falling back on failure — a rejected call consumes
-the click's transient activation, which would then get `window.open` blocked as
-an unattended popup. Asking first keeps one click sufficient.
-
-If a host ever does grant the app frame `display-capture`, the check notices and
-capture happens in-frame, with the preview in the panel and no second window.
-That path is implemented and is the nicer experience; it simply is not what the
-current web client permits.
-
 ## Development
 
 The host's plugin source watcher compiles `apps/screen-share/src/` into a sibling
