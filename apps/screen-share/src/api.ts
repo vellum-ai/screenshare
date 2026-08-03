@@ -11,6 +11,11 @@ import { bridge } from "./vellum.js";
 export interface Settings {
   countdownSeconds: number;
   maxWidth: number;
+  /**
+   * URL of the capture page to open in a window, when the plugin's local
+   * capture server is running. Null when it is disabled or unreachable.
+   */
+  captureUrl: string | null;
 }
 
 export interface StoredScreenshot {
@@ -25,6 +30,7 @@ const ROUTE_BASE = "/x/plugins/screen-share";
 export const FALLBACK_SETTINGS: Settings = {
   countdownSeconds: 5,
   maxWidth: 1920,
+  captureUrl: null,
 };
 
 /** Read a JSON body, turning a non-2xx into a thrown error with the route's message. */
@@ -77,6 +83,10 @@ export async function fetchSettings(): Promise<Settings> {
         typeof body.maxWidth === "number"
           ? body.maxWidth
           : FALLBACK_SETTINGS.maxWidth,
+      captureUrl:
+        typeof body.captureUrl === "string" && body.captureUrl.length > 0
+          ? body.captureUrl
+          : null,
     };
   } catch {
     return { ...FALLBACK_SETTINGS };

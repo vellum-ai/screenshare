@@ -1,41 +1,30 @@
 /**
- * The capture window: a small standalone document the app opens to hold the
- * screen-share stream.
+ * The capture page, served by the plugin's local capture server.
  *
- * Why a separate window at all? The workspace panel renders an app inside
- * `<iframe sandbox="allow-scripts">` with no `allow="display-capture"`, and the
- * `display-capture` permission's default allowlist is `self` — so a
- * cross-origin (here, opaque-origin) frame is denied, and
- * `getDisplayMedia()` inside the app rejects outright.
+ * This is the whole trick behind demo mode: the page is *navigated to* over
+ * `http://127.0.0.1:<port>`, so the document has a real origin and the browser
+ * will open the screen picker for it. A window written into with `document.write`
+ * inherits its opener's opaque origin instead, which the picker refuses
+ * ("Invalid security origin") — measured, see `apps/screen-share/src/capture.ts`.
  *
- * The sandbox does include `allow-popups-to-escape-sandbox`, which means a
- * window the app opens is a *top-level* browsing context with no sandbox flags.
- * At the top level `display-capture` resolves against the document's own origin
- * and is permitted, so that is where the picker and the `MediaStream` live. The
- * window is written into rather than navigated to, so it inherits the app's
- * origin and the two can talk over `postMessage` without any origin plumbing,
- * gateway URL, or second round of auth.
+ * It talks to the app over the same `postMessage` protocol the app already
+ * drives: the app owns the countdown and both buttons, this page owns the picker
+ * and the `MediaStream` and hands back a PNG when asked. The script is inline and
+ * dependency-free because the server hands it over as one static string.
  *
- * The app keeps both buttons; this window only holds the stream, mirrors the
- * countdown, and hands back a PNG when asked. Its script is inline and
- * dependency-free because there is no build step for a document built at
- * runtime.
+ * The page never posts to anything but its opener, and the server gates it behind
+ * a per-boot token, so a page that does not know the token cannot open it and sit
+ * on the receiving end of a capture.
  */
 
-/** Message namespace shared by both ends of the `postMessage` channel. */
+/** Message namespace shared with the app's `PopupCapturer`. */
 export const CAPTURE_NS = "vellum-screen-share";
 
-/** `window.open` target name — reusing it focuses the existing window. */
-export const CAPTURE_WINDOW_NAME = "vellum-screen-share-capture";
-
-export const CAPTURE_WINDOW_FEATURES =
-  "popup=yes,width=460,height=420,menubar=no,toolbar=no,location=no,status=no";
-
 /**
- * Build the capture window's HTML. `ns` is interpolated as a JSON string
- * literal, and is a module constant rather than anything caller-supplied.
+ * Build the capture page. `ns` is a module constant rather than anything
+ * caller-supplied, and is interpolated as a JSON string literal.
  */
-export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
+export function buildCapturePage(ns: string = CAPTURE_NS): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -46,6 +35,7 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    min-height: 100vh;
     font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     background: #16161a; color: #e9e9ee;
   }
@@ -73,6 +63,7 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
   button:hover { background: #4338ca; }
   body.sharing button { background: transparent; border-color: #3a3a44; color: #e9e9ee; }
   body.sharing button:hover { background: #24242b; }
+  .orphan { color: #fda29b; }
 </style>
 </head>
 <body>
@@ -93,18 +84,32 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
   var pickBtn = document.getElementById('pick');
   var countEl = document.getElementById('count');
 
+  function setStatus(text, bad) {
+    statusEl.textContent = text;
+    statusEl.className = bad ? 'orphan' : '';
+  }
+
+  // Opened directly rather than by the app: there is nothing to hand captures
+  // back to, so do not offer to capture at all.
+  if (!window.opener || window.opener.closed) {
+    pickBtn.disabled = true;
+    setStatus('Open this from the Screen Share app — it has no app to send captures to.', true);
+    return;
+  }
+
   function post(message) {
     message.ns = NS;
     try {
       if (window.opener && !window.opener.closed) {
+        // The app frame has an opaque origin, so it cannot be named as a
+        // target. The server's token gate is what keeps this page from being
+        // opened by anything but the app.
         window.opener.postMessage(message, '*');
       }
     } catch (e) {
       /* opener went away mid-post; nothing useful to do here. */
     }
   }
-
-  function setStatus(text) { statusEl.textContent = text; }
 
   function videoTrack() {
     return stream ? stream.getVideoTracks()[0] || null : null;
@@ -139,7 +144,7 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
 
   function share() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      setStatus('This browser cannot capture the screen.');
+      setStatus('This browser cannot capture the screen.', true);
       post({ type: 'error', message: 'getDisplayMedia is unavailable in this browser.' });
       return;
     }
@@ -171,12 +176,12 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
         });
       })
       .catch(function (err) {
-        setStatus('Screen share was not started.');
+        setStatus('Screen share was not started.', true);
         post({ type: 'error', message: (err && err.message) || String(err) });
       });
   }
 
-  /** Draw the current frame, scaled so its long edge is at most maxWidth. */
+  /** Draw the current frame, scaled so its width is at most maxWidth. */
   function grab(maxWidth) {
     if (!stream) { throw new Error('not sharing'); }
     var w = video.videoWidth;
@@ -234,7 +239,7 @@ export function buildCaptureWindowDocument(ns: string = CAPTURE_NS): string {
           requestId: d.requestId,
           message: (err && err.message) || String(err)
         });
-        setStatus('Capture failed.');
+        setStatus('Capture failed.', true);
       }
       return;
     }

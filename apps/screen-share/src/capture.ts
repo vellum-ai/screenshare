@@ -20,12 +20,14 @@
  * answers "give me the current frame as a PNG".
  */
 
-import {
-  buildCaptureWindowDocument,
-  CAPTURE_NS,
-  CAPTURE_WINDOW_FEATURES,
-  CAPTURE_WINDOW_NAME,
-} from "./capture-window.js";
+/** Message namespace shared with the served capture page. */
+const CAPTURE_NS = "vellum-screen-share";
+
+/** `window.open` target name — reusing it focuses the existing window. */
+const CAPTURE_WINDOW_NAME = "vellum-screen-share-capture";
+
+const CAPTURE_WINDOW_FEATURES =
+  "popup=yes,width=460,height=420,menubar=no,toolbar=no,location=no,status=no";
 
 export type CaptureKind = "in-frame" | "popup";
 
@@ -264,7 +266,14 @@ interface PendingGrab {
   timer: number;
 }
 
-/** Capture from a `MediaStream` held by a window the app opened. */
+/**
+ * Capture from a `MediaStream` held by a window the app opened.
+ *
+ * The window is *navigated to* a URL the plugin serves, never written into: a
+ * document at `about:blank` inherits its opener's origin, and an opaque one is
+ * refused by the picker. Navigating gives it a real origin, which is the whole
+ * reason this path can work at all.
+ */
 class PopupCapturer implements Capturer {
   readonly kind = "popup" as const;
 
@@ -275,7 +284,10 @@ class PopupCapturer implements Capturer {
   private readonly pending = new Map<string, PendingGrab>();
   private readonly onMessage: (event: MessageEvent) => void;
 
-  constructor(private readonly events: CapturerEvents) {
+  constructor(
+    private readonly events: CapturerEvents,
+    private readonly captureUrl: string,
+  ) {
     this.onMessage = (event) => this.handleMessage(event);
   }
 
@@ -287,7 +299,7 @@ class PopupCapturer implements Capturer {
     // Must be the first thing after the click: `window.open` needs the
     // activation, and anything awaited before it would spend it.
     const win = window.open(
-      "",
+      this.captureUrl,
       CAPTURE_WINDOW_NAME,
       CAPTURE_WINDOW_FEATURES,
     );
@@ -299,18 +311,6 @@ class PopupCapturer implements Capturer {
 
     this.win = win;
     window.addEventListener("message", this.onMessage);
-
-    try {
-      win.document.open();
-      win.document.write(buildCaptureWindowDocument());
-      win.document.close();
-    } catch (err) {
-      this.teardown();
-      throw new Error(
-        `The capture window could not be prepared: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-
     win.focus();
 
     // `pagehide` in the window is not guaranteed to arrive, so also poll.
@@ -481,7 +481,9 @@ class PopupCapturer implements Capturer {
  * So a real origin with the permission means capture in-frame; a real origin
  * without it means capture in an opened window; an opaque origin means neither.
  */
-export function diagnoseCapture(): CaptureAvailability {
+export function diagnoseCapture(
+  captureUrl: string | null,
+): CaptureAvailability {
   if (!navigator.mediaDevices?.getDisplayMedia) {
     return {
       available: false,
@@ -491,26 +493,51 @@ export function diagnoseCapture(): CaptureAvailability {
     };
   }
 
-  if (!hasCapturableOrigin()) {
+  // Capture in this frame when the frame itself is allowed to.
+  if (hasCapturableOrigin() && canCaptureInFrame()) {
+    return { available: true, kind: "in-frame" };
+  }
+
+  // Otherwise a window navigated to a served page has a real origin of its own,
+  // which satisfies both gates regardless of what this frame is allowed. That
+  // needs somewhere to navigate *to*, which is what the plugin's local capture
+  // server provides.
+  if (captureUrl && canOpenCaptureWindow()) {
+    return { available: true, kind: "popup" };
+  }
+
+  // A real origin here but no permission and nowhere to navigate: the window
+  // would still work, there is just no page for it.
+  if (hasCapturableOrigin()) {
     return {
       available: false,
-      reason: "Screen capture is not available in the workspace panel.",
+      reason: "This app is not permitted to capture the screen.",
       detail:
-        'Apps are rendered from a srcdoc document in a sandboxed frame, which gives them an opaque origin, and browsers refuse to open the screen picker for one — Chrome reports "Invalid security origin". A window this app opens inherits that origin, so nothing the plugin can do escapes it. Unblocking it is a host change: serve app documents from a real URL instead of srcdoc, so the document has an actual origin.',
+        'The frame has a usable origin but Permissions Policy denies display-capture, and no capture page is available to open in a window. Granting the app frame allow="display-capture", or enabling localCaptureServer in the plugin\'s config.json, unblocks it.',
     };
   }
 
-  return canCaptureInFrame()
-    ? { available: true, kind: "in-frame" }
-    : { available: true, kind: "popup" };
+  return {
+    available: false,
+    reason: "Screen capture is not available in the workspace panel.",
+    detail:
+      'Apps are rendered from a srcdoc document in a sandboxed frame, which gives them an opaque origin, and browsers refuse to open the screen picker for one — Chrome reports "Invalid security origin". A window opened onto about:blank inherits that origin, so the app cannot escape it unaided. Two ways out: set localCaptureServer: true in the plugin\'s config.json to capture in a window served from a real local origin, or have the host serve app documents from a real URL instead of srcdoc.',
+  };
 }
 
 /** Build the capturer for whichever path {@link diagnoseCapture} allows. */
 export function createCapturer(
   events: CapturerEvents,
   kind: CaptureKind,
+  captureUrl: string | null,
 ): Capturer {
-  return kind === "in-frame"
-    ? new InFrameCapturer(events)
-    : new PopupCapturer(events);
+  if (kind === "in-frame") {
+    return new InFrameCapturer(events);
+  }
+  if (!captureUrl) {
+    // diagnoseCapture only returns "popup" when a URL exists, so this is a
+    // programming error rather than a runtime condition.
+    throw new Error("the capture window needs a URL to navigate to");
+  }
+  return new PopupCapturer(events, captureUrl);
 }

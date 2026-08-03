@@ -63,14 +63,48 @@ for a specific screenshot.
 `config.json` at the plugin root. Edit it in place — it is a preserved entry, so
 your changes survive upgrades.
 
-| Key                | Default | Meaning                                                           |
-| ------------------ | ------- | ----------------------------------------------------------------- |
-| `countdownSeconds` | `5`     | Seconds before the shutter. `0` captures immediately; max `60`.    |
-| `maxWidth`         | `1920`  | Screenshots wider than this are scaled down before being saved.   |
-| `retainCount`      | `200`   | How many screenshots to keep; older ones are pruned after a save. |
+| Key                  | Default | Meaning                                                           |
+| -------------------- | ------- | ----------------------------------------------------------------- |
+| `countdownSeconds`   | `5`     | Seconds before the shutter. `0` captures immediately; max `60`.    |
+| `maxWidth`           | `1920`  | Screenshots wider than this are scaled down before being saved.   |
+| `retainCount`        | `200`   | How many screenshots to keep; older ones are pruned after a save. |
+| `localCaptureServer` | `false` | Enables screen capture on a local workspace. See below.           |
 
 Every value is clamped to a sane range and falls back to its default if it is
 missing or malformed, so a bad edit degrades rather than breaking capture.
+
+### Turning on capture: `localCaptureServer`
+
+Out of the box the **Share screen** button is disabled and the app explains why:
+the workspace panel renders apps with an opaque origin, and browsers refuse to
+open the screen picker for one. The app cannot fix that by itself.
+
+Setting `localCaptureServer: true` works around it. The plugin binds a small
+listener on loopback and serves the capture page from it, so the window the app
+opens has a real origin and the picker works:
+
+```json
+{ "localCaptureServer": true }
+```
+
+Restart the assistant afterwards — the listener starts in the `init` hook.
+
+**It only works when your browser and your assistant are on the same machine.**
+That covers a local or desktop install; it does nothing for a remote workspace,
+where the loopback address means the wrong machine. Leave it off there.
+
+It is off by default because a plugin should not open a listening socket for
+someone who did not ask for one. When it is on, the exposure is kept narrow:
+bound to `127.0.0.1` on an ephemeral port, serving exactly one static page behind
+a token minted per boot, with no endpoint that accepts data — captures still
+travel the app's normal authenticated route, so nothing here can write to your
+workspace. The token matters because any local program can reach a loopback port:
+without it, another page could open the capture page and receive your captures by
+being the window's opener.
+
+The proper fix is for the host to serve app documents from a real URL instead of
+`srcdoc`, at which point this flag stops being necessary and the app captures
+in-frame. Until then this is the way to run it.
 
 ## Development
 

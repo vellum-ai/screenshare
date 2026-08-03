@@ -80,10 +80,14 @@ function formatTime(iso: string): string {
 function App() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [settings, setSettings] = useState<Settings>(FALLBACK_SETTINGS);
-  // Resolved once: whether the browser will run the picker for us at all, and
-  // if so from where. Checked up front so an impossible setup says why rather
-  // than handing the user a raw browser error after they click.
-  const [availability] = useState<CaptureAvailability>(diagnoseCapture);
+  // Whether the browser will run the picker for us at all, and if so from
+  // where. Checked up front so an impossible setup says why rather than handing
+  // the user a raw browser error after they click. It depends on whether the
+  // plugin is serving a capture page, which arrives with the settings, so it
+  // stays null until that answer is in.
+  const [availability, setAvailability] = useState<CaptureAvailability | null>(
+    null,
+  );
   const [captureKind, setCaptureKind] = useState<CaptureKind | null>(null);
   const [source, setSource] = useState<CaptureSource | null>(null);
   const [remaining, setRemaining] = useState(0);
@@ -109,7 +113,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    void fetchSettings().then(setSettings);
+    void fetchSettings().then((next) => {
+      setSettings(next);
+      setAvailability(diagnoseCapture(next.captureUrl));
+    });
     void refreshRecent();
   }, [refreshRecent]);
 
@@ -127,7 +134,7 @@ function App() {
   }, []);
 
   const startSharing = useCallback(async () => {
-    if (!availability.available) {
+    if (!availability?.available) {
       return;
     }
     setError(null);
@@ -143,7 +150,7 @@ function App() {
         );
       },
       onEnded: (reason) => reset(reason),
-    }, availability.kind);
+    }, availability.kind, settings.captureUrl);
     capturerRef.current = capturer;
     setCaptureKind(capturer.kind);
     setPhase("starting");
@@ -158,7 +165,7 @@ function App() {
       setPhase("idle");
       setError(errorMessage(err));
     }
-  }, [availability, reset]);
+  }, [availability, reset, settings.captureUrl]);
 
   const stopSharing = useCallback(() => {
     const capturer = capturerRef.current;
@@ -245,7 +252,7 @@ function App() {
         </p>
       </header>
 
-      {!availability.available ? (
+      {availability && !availability.available ? (
         <div class="banner banner-error">
           <strong>{availability.reason}</strong>
           <span class="banner-detail">{availability.detail}</span>
@@ -260,7 +267,7 @@ function App() {
       ) : null}
 
       <div class="stage" ref={stageRef}>
-        {!availability.available ? (
+        {availability && !availability.available ? (
           <p class="stage-note">Screen capture is unavailable here.</p>
         ) : !source ? (
           <p class="stage-note">
@@ -290,7 +297,7 @@ function App() {
           onClick={
             isSharing || phase === "starting" ? stopSharing : startSharing
           }
-          disabled={isBusy || !availability.available}
+          disabled={isBusy || !availability?.available}
         >
           {isSharing || phase === "starting" ? "Stop sharing" : "Share screen"}
         </button>
@@ -309,7 +316,7 @@ function App() {
       </div>
 
       <p class="status">
-        {!availability.available
+        {availability && !availability.available
           ? "Screenshots already saved are still listed below."
           : phase === "sharing" && source
           ? `Sharing ${source.label}. Screenshots count down ${settings.countdownSeconds}s before the shutter.`

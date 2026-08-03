@@ -23,12 +23,20 @@ export interface ScreenShareConfig {
   maxWidth: number;
   /** How many screenshots to keep; the oldest beyond this are pruned. */
   retainCount: number;
+  /**
+   * Run the local capture server, which is what makes capture possible at all
+   * today. Off by default: it only works when the browser and the daemon are on
+   * the same machine, and it opens a loopback listening socket. See
+   * `src/capture-server.ts`.
+   */
+  localCaptureServer: boolean;
 }
 
 export const DEFAULT_CONFIG: ScreenShareConfig = {
   countdownSeconds: 5,
   maxWidth: 1920,
   retainCount: 200,
+  localCaptureServer: false,
 };
 
 /** Clamp a value into a range, falling back when it isn't a finite number. */
@@ -67,6 +75,9 @@ export function coerceConfig(raw: unknown): ScreenShareConfig {
       1,
       100_000,
     ),
+    // Strictly `true` opts in. Anything else — absent, a string, a truthy
+    // typo — leaves the socket closed, which is the safe direction to fail.
+    localCaptureServer: obj.localCaptureServer === true,
   };
 }
 
