@@ -5,15 +5,14 @@
  * prepends the `/v1` API prefix. The global `fetch` is not an option: the app's
  * origin is sandboxed and carries neither the gateway URL nor auth.
  *
- * ## Why `<name>` is discovered rather than hardcoded
+ * ## The namespace
  *
- * The route namespace is the plugin's *installed directory name*, which need not
- * match its manifest name. A direct GitHub install names the directory after the
- * locator — the repo name — so this repo installs as `screenshare` even though
- * the manifest says `screen-share`, and every route call to the manifest name
- * 404s. The app cannot read its own installed name (it has no URL of its own, and
- * the bridge does not expose the app id), so it probes the names this plugin can
- * plausibly be installed under and remembers whichever answers.
+ * The route dispatcher matches `/x/plugins/<name>/` against the plugin's
+ * *installed directory* name, not its manifest name. Those are the same here by
+ * construction: the repo is `vellum-ai/screenshare`, a direct install names the
+ * directory after the locator, and the manifest agrees — so `screenshare` is the
+ * namespace, hardcoded. An install placed under a different directory name
+ * (`--name`) cannot reach these routes, and says so rather than 404ing silently.
  */
 
 import { bridge } from "./vellum.js";
@@ -31,19 +30,15 @@ export interface StoredScreenshot {
 }
 
 /**
- * Namespaces to try, most likely first: the repo name (what a direct install
- * derives by default), then the manifest name. An install given an explicit
- * `--name` outside this list cannot be found, and the error says so.
+ * Where this plugin's routes are served. Must match the installed directory
+ * name; `init` logs the resolved namespace and warns when it differs.
  */
-const NAMESPACE_CANDIDATES = ["screenshare", "screen-share"] as const;
+const ROUTE_BASE = "/x/plugins/screenshare";
 
 export const FALLBACK_SETTINGS: Settings = {
   countdownSeconds: 3,
   maxWidth: 1920,
 };
-
-/** Cached once the probe finds a namespace that answers. */
-let resolvedBase: string | null = null;
 
 function requireBridge() {
   const vellum = bridge();
@@ -56,53 +51,26 @@ function requireBridge() {
 }
 
 /**
- * Find the namespace this plugin's routes are served under, by asking each
- * candidate for its settings until one answers.
+ * Read a JSON body, turning a non-2xx into a thrown error that says what was
+ * being attempted.
  *
- * Cached after the first success, so this costs one extra request on load at
- * worst. Throws with what it tried when none answer, rather than letting the
- * first real call fail later with a bare 404.
+ * A 404 gets the namespace explanation attached: it is the one failure whose
+ * cause is not in the response, and the symptom (a route call that 404s while the
+ * app itself loads fine) is otherwise opaque.
  */
-async function routeBase(): Promise<string> {
-  if (resolvedBase) {
-    return resolvedBase;
-  }
-
-  const attempts: string[] = [];
-  for (const name of NAMESPACE_CANDIDATES) {
-    const base = `/x/plugins/${name}`;
-    try {
-      const response = await requireBridge().fetch(`${base}/settings`);
-      if (response.ok) {
-        resolvedBase = base;
-        return base;
-      }
-      attempts.push(`${name} → HTTP ${response.status}`);
-    } catch (err) {
-      attempts.push(
-        `${name} → ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  throw new Error(
-    `Could not reach this plugin's routes (tried ${attempts.join(", ")}). ` +
-      "Routes are served at /x/plugins/<name>/, where <name> is the directory the " +
-      "plugin is installed under. If it was installed with a custom --name, add " +
-      "that name to NAMESPACE_CANDIDATES in the app's api.ts.",
-  );
-}
-
-/** Read a JSON body, turning a non-2xx into a thrown error with the route's message. */
-async function readJson(response: {
-  ok: boolean;
-  status: number;
-  json(): Promise<unknown>;
-  text(): Promise<string>;
-}): Promise<unknown> {
+async function readJson(
+  response: {
+    ok: boolean;
+    status: number;
+    json(): Promise<unknown>;
+    text(): Promise<string>;
+  },
+  attempting: string,
+): Promise<unknown> {
   if (response.ok) {
     return response.json();
   }
+
   let detail = "";
   try {
     const body = (await response.json()) as { error?: unknown };
@@ -112,7 +80,14 @@ async function readJson(response: {
   } catch {
     // Non-JSON error body; the status alone will have to do.
   }
-  throw new Error(`HTTP ${response.status}${detail}`);
+
+  const hint =
+    response.status === 404
+      ? ` — no route at ${ROUTE_BASE}. The plugin has to be installed as "screenshare"; routes are served under the installed directory name.`
+      : "";
+  throw new Error(
+    `Could not ${attempting} (HTTP ${response.status}${detail})${hint}`,
+  );
 }
 
 /**
@@ -124,9 +99,9 @@ async function readJson(response: {
  * answers but returns something unexpected still degrades to the defaults.
  */
 export async function fetchSettings(): Promise<Settings> {
-  const base = await routeBase();
   const body = (await readJson(
-    await requireBridge().fetch(`${base}/settings`),
+    await requireBridge().fetch(`${ROUTE_BASE}/settings`),
+    "read settings",
   )) as Partial<Settings>;
   return {
     countdownSeconds:
@@ -146,13 +121,13 @@ export async function saveScreenshot(payload: {
   label?: string;
   capturedAt: string;
 }): Promise<StoredScreenshot> {
-  const base = await routeBase();
   const body = (await readJson(
-    await requireBridge().fetch(`${base}/screenshots`, {
+    await requireBridge().fetch(`${ROUTE_BASE}/screenshots`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
     }),
+    "save the screenshot",
   )) as { screenshot?: StoredScreenshot };
 
   if (!body.screenshot) {
@@ -163,9 +138,9 @@ export async function saveScreenshot(payload: {
 
 /** List stored screenshots, newest first. */
 export async function listScreenshots(limit = 5): Promise<StoredScreenshot[]> {
-  const base = await routeBase();
   const body = (await readJson(
-    await requireBridge().fetch(`${base}/screenshots?limit=${limit}`),
+    await requireBridge().fetch(`${ROUTE_BASE}/screenshots?limit=${limit}`),
+    "list screenshots",
   )) as { screenshots?: StoredScreenshot[] };
   return Array.isArray(body.screenshots) ? body.screenshots : [];
 }

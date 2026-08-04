@@ -23,10 +23,11 @@ assistant plugins install https://github.com/vellum-ai/screenshare
 
 Then open the **screen-share** app from the workspace panel.
 
-A direct install names the plugin directory after the locator, so this installs as
-`screenshare` (the repo name) even though the manifest says `screen-share`. That
-matters because the route namespace is the *directory* name — the app discovers
-which of the two it is rather than assuming, so either works.
+Install it under its own name, `screenshare` — which is what the command above
+does. The plugin's routes are served under the *installed directory* name and the
+app calls `/x/plugins/screenshare/`, so an install renamed with `--name` cannot
+reach them. `init` warns when that happens, and the app says so rather than
+failing with a bare 404.
 
 ## What's in the plugin
 

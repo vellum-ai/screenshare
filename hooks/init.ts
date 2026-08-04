@@ -14,6 +14,7 @@ import {
   ensureScreenshotsDir,
   getPluginName,
   getStorageDir,
+  PLUGIN_NAME,
 } from "../src/paths.js";
 
 const init: HookFunction<InitContext> = async (ctx) => {
@@ -27,20 +28,32 @@ const init: HookFunction<InitContext> = async (ctx) => {
   if (resolved !== ctx.pluginStorageDir) {
     ctx.logger.warn(
       { hostStorageDir: ctx.pluginStorageDir, resolvedStorageDir: resolved },
-      "storage directory resolution disagrees with the host; screenshots may not be readable by the screen_share_screenshot tool",
+      "storage directory resolution disagrees with the host; screenshots may not be readable by the screenshot tool",
+    );
+  }
+
+  // Routes are served under the installed directory name, and the app calls
+  // `/x/plugins/<PLUGIN_NAME>/`. If the plugin was installed under some other
+  // name, every route call 404s while the app itself loads fine — which is
+  // near-undebuggable without being told. So say it here, loudly.
+  const installedName = getPluginName();
+  if (installedName !== PLUGIN_NAME) {
+    ctx.logger.warn(
+      {
+        installedAs: installedName,
+        expected: PLUGIN_NAME,
+        routesServedAt: `/x/plugins/${installedName}/`,
+        appCalls: `/x/plugins/${PLUGIN_NAME}/`,
+      },
+      `screenshare is installed as "${installedName}", but its app calls /x/plugins/${PLUGIN_NAME}/ — saving screenshots will fail with 404. Reinstall without --name, or rename the directory to "${PLUGIN_NAME}".`,
     );
   }
 
   try {
     const dir = ensureScreenshotsDir(ctx.pluginStorageDir);
-    // `routeNamespace` is the installed directory name, which is what the route
-    // dispatcher matches and therefore what the app must call. It is logged
-    // because it need not equal the manifest name — a direct install names the
-    // directory after the locator — and a mismatch shows up only as a 404 from
-    // the app, which is a miserable thing to debug without this line.
     ctx.logger.info(
-      { dir, routeNamespace: `/x/plugins/${getPluginName()}/`, ...config },
-      "screen-share ready: screenshots will be saved here",
+      { dir, routeNamespace: `/x/plugins/${installedName}/`, ...config },
+      "screenshare ready: screenshots will be saved here",
     );
   } catch (err) {
     ctx.logger.warn(

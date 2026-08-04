@@ -6,12 +6,10 @@
  * leaves nothing orphaned in the workspace.
  *
  * The plugin root is derived from *this module's own location* rather than from
- * its manifest name, because the two need not agree. A direct install names the
- * directory after the locator — the repo name, or an explicit `--name` — so
- * installing this repo from GitHub yields `plugins/screenshare/` while the
- * manifest says `screen-share`. Hardcoding the name meant writing screenshots
- * into a `plugins/screen-share/data/` that nothing else knew about, which
- * survived uninstall. Asking the filesystem where we are cannot drift.
+ * its name, because an install can be given any directory name it likes
+ * (`--name`). Hardcoding the name meant writing screenshots into a
+ * `plugins/<name>/data/` that nothing else knew about and no uninstall would
+ * clean up. Asking the filesystem where we are cannot drift.
  *
  * The `init` hook is handed the storage directory as
  * `InitContext.pluginStorageDir`, but routes and tools receive no context
@@ -26,10 +24,16 @@ import { fileURLToPath } from "node:url";
 import { getWorkspaceDir } from "@vellumai/plugin-api";
 
 /**
- * Manifest name. Only a fallback for locating the plugin directory — the
- * authoritative installed name is {@link getPluginName}, which may differ.
+ * The plugin's canonical name: its manifest name, and the directory a default
+ * install creates — a direct install names the directory after the locator, and
+ * this repo is `vellum-ai/screenshare`.
+ *
+ * Load-bearing, because the app hardcodes `/x/plugins/screenshare/` as its route
+ * namespace and the route dispatcher matches that against the *directory* name.
+ * An install under any other directory name cannot reach the routes; {@link
+ * getPluginName} reports what it actually is and `init` warns when they differ.
  */
-export const MANIFEST_NAME = "screen-share";
+export const PLUGIN_NAME = "screenshare";
 
 /**
  * This plugin's root, found by walking up from `<pluginDir>/src/paths.ts`.
@@ -53,7 +57,7 @@ const DERIVED_PLUGIN_DIR = derivePluginDir();
 /** Absolute path to the installed plugin directory. */
 export function getPluginDir(): string {
   return (
-    DERIVED_PLUGIN_DIR ?? join(getWorkspaceDir(), "plugins", MANIFEST_NAME)
+    DERIVED_PLUGIN_DIR ?? join(getWorkspaceDir(), "plugins", PLUGIN_NAME)
   );
 }
 
