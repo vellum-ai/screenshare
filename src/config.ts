@@ -26,7 +26,7 @@ export interface ScreenShareConfig {
 }
 
 export const DEFAULT_CONFIG: ScreenShareConfig = {
-  countdownSeconds: 5,
+  countdownSeconds: 3,
   maxWidth: 1920,
   retainCount: 200,
 };

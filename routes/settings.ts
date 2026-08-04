@@ -1,5 +1,5 @@
 /**
- * `/x/plugins/screen-share/settings`
+ * `/x/plugins/screenshare/settings`
  *
  * Exposes the handful of `config.json` values the app needs at runtime. The app
  * runs in a sandboxed iframe with no filesystem access, so the countdown length

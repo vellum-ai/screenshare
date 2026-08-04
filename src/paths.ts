@@ -1,19 +1,13 @@
 /**
- * Where this plugin keeps its state on disk.
+ * Where this plugin lives and keeps its state on disk.
  *
  * Per the plugin contract every durable byte lives under the plugin's `data/`
  * directory, so uninstalling the plugin removes the screenshots with it and
  * leaves nothing orphaned in the workspace.
  *
- * The `init` hook is handed that directory as `InitContext.pluginStorageDir`,
- * but routes and tools receive no context carrying it, and module state is not
- * reliably shared across the loader's separate surface imports. So rather than
- * stashing the path at init, every surface resolves it here from the workspace
- * directory — the same answer, computed independently.
- *
- * Two shapes are checked because the host uses both: `<pluginDir>/data/` for a
- * user-installed plugin (this one), and `<workspaceDir>/plugins-data/<name>/`
- * for first-party defaults and bare workspace hooks.
+ * The `init` hook is handed the storage directory as
+ * `InitContext.pluginStorageDir`, but routes and tools receive no context
+ * carrying it, so each surface resolves it here independently.
  */
 
 import { existsSync, mkdirSync } from "node:fs";
@@ -21,10 +15,14 @@ import { join } from "node:path";
 
 import { getWorkspaceDir } from "@vellumai/plugin-api";
 
-/** Unscoped manifest name — also the plugin's directory name and route namespace. */
-export const PLUGIN_NAME = "screen-share";
+/**
+ * This plugin's name — its manifest name, its installed directory, and the
+ * namespace its routes are served under (`/x/plugins/screenshare/`). Install it
+ * under this name; nothing here accommodates any other.
+ */
+export const PLUGIN_NAME = "screenshare";
 
-/** `<workspaceDir>/plugins/screen-share`. */
+/** Absolute path to the installed plugin directory. */
 export function getPluginDir(): string {
   return join(getWorkspaceDir(), "plugins", PLUGIN_NAME);
 }
@@ -35,6 +33,7 @@ export function getStorageDir(): string {
   if (existsSync(installed)) {
     return installed;
   }
+  // First-party defaults and bare workspace hooks get this shape instead.
   const hosted = join(getWorkspaceDir(), "plugins-data", PLUGIN_NAME);
   if (existsSync(hosted)) {
     return hosted;

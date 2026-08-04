@@ -1,5 +1,5 @@
 /**
- * `/x/plugins/screen-share/screenshots`
+ * `/x/plugins/screenshare/screenshots`
  *
  * The app's backend. `POST` takes a captured frame as a base64 data URL and
  * writes it into the workspace; `GET` lists what has been stored so the app can

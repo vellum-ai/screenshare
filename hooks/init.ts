@@ -10,28 +10,16 @@
 import { type HookFunction, type InitContext } from "@vellumai/plugin-api";
 
 import { coerceConfig } from "../src/config.js";
-import { ensureScreenshotsDir, getStorageDir } from "../src/paths.js";
+import { ensureScreenshotsDir } from "../src/paths.js";
 
 const init: HookFunction<InitContext> = async (ctx) => {
   const config = coerceConfig(ctx.config);
-
-  // Routes and tools resolve the storage directory themselves (they get no
-  // context carrying it). If that resolution disagrees with the path the host
-  // just handed us, saves and reads would land in different places — worth a
-  // warning, because it points at an unexpected install shape.
-  const resolved = getStorageDir();
-  if (resolved !== ctx.pluginStorageDir) {
-    ctx.logger.warn(
-      { hostStorageDir: ctx.pluginStorageDir, resolvedStorageDir: resolved },
-      "storage directory resolution disagrees with the host; screenshots may not be readable by the screen_share_screenshot tool",
-    );
-  }
 
   try {
     const dir = ensureScreenshotsDir(ctx.pluginStorageDir);
     ctx.logger.info(
       { dir, ...config },
-      "screen-share ready: screenshots will be saved here",
+      "screenshare ready: screenshots will be saved here",
     );
   } catch (err) {
     ctx.logger.warn(
