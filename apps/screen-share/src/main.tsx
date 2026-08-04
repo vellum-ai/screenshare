@@ -97,7 +97,12 @@ function App() {
   }, []);
 
   useEffect(() => {
-    void fetchSettings().then(setSettings);
+    // A settings failure means the plugin's routes are unreachable, which also
+    // means saving will fail. Say so on load rather than letting the user find
+    // out after a countdown.
+    void fetchSettings()
+      .then(setSettings)
+      .catch((err) => setError(errorMessage(err)));
     void refreshRecent();
   }, [refreshRecent]);
 

@@ -4,7 +4,7 @@ A Vellum assistant plugin that ships an app with two buttons:
 
 - **Share screen** — opens the browser's own screen picker, exactly like sharing
   into Google Meet. You choose a screen, window, or tab.
-- **Take screenshot** — counts down from 5, grabs a single frame of whatever you
+- **Take screenshot** — counts down from 3, grabs a single frame of whatever you
   are sharing, and saves it as a PNG in your assistant's workspace.
 
 The difference from Meet is what happens in between: nothing. No video is
@@ -23,6 +23,11 @@ assistant plugins install https://github.com/vellum-ai/screenshare
 
 Then open the **screen-share** app from the workspace panel.
 
+A direct install names the plugin directory after the locator, so this installs as
+`screenshare` (the repo name) even though the manifest says `screen-share`. That
+matters because the route namespace is the *directory* name — the app discovers
+which of the two it is rather than assuming, so either works.
+
 ## What's in the plugin
 
 | Surface                            | What it does                                                    |
@@ -35,8 +40,8 @@ Then open the **screen-share** app from the workspace panel.
 
 ### Where screenshots go
 
-`<workspaceDir>/plugins/screen-share/data/screenshots/`, named for when they
-were taken and what was shared:
+`<pluginDir>/data/screenshots/`, named for when they were taken and what was
+shared:
 
 ```
 screenshot-20260801-161500-screen-1.png
@@ -65,7 +70,7 @@ your changes survive upgrades.
 
 | Key                | Default | Meaning                                                           |
 | ------------------ | ------- | ----------------------------------------------------------------- |
-| `countdownSeconds` | `5`     | Seconds before the shutter. `0` captures immediately; max `60`.    |
+| `countdownSeconds` | `3`     | Seconds before the shutter. `0` captures immediately; max `60`.    |
 | `maxWidth`         | `1920`  | Screenshots wider than this are scaled down before being saved.   |
 | `retainCount`      | `200`   | How many screenshots to keep; older ones are pruned after a save. |
 

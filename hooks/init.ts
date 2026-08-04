@@ -10,7 +10,11 @@
 import { type HookFunction, type InitContext } from "@vellumai/plugin-api";
 
 import { coerceConfig } from "../src/config.js";
-import { ensureScreenshotsDir, getStorageDir } from "../src/paths.js";
+import {
+  ensureScreenshotsDir,
+  getPluginName,
+  getStorageDir,
+} from "../src/paths.js";
 
 const init: HookFunction<InitContext> = async (ctx) => {
   const config = coerceConfig(ctx.config);
@@ -29,8 +33,13 @@ const init: HookFunction<InitContext> = async (ctx) => {
 
   try {
     const dir = ensureScreenshotsDir(ctx.pluginStorageDir);
+    // `routeNamespace` is the installed directory name, which is what the route
+    // dispatcher matches and therefore what the app must call. It is logged
+    // because it need not equal the manifest name — a direct install names the
+    // directory after the locator — and a mismatch shows up only as a 404 from
+    // the app, which is a miserable thing to debug without this line.
     ctx.logger.info(
-      { dir, ...config },
+      { dir, routeNamespace: `/x/plugins/${getPluginName()}/`, ...config },
       "screen-share ready: screenshots will be saved here",
     );
   } catch (err) {
