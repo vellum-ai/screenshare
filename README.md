@@ -1,4 +1,4 @@
-# screen-share
+# screenshare
 
 A Vellum assistant plugin that ships an app with two buttons:
 
@@ -23,12 +23,6 @@ assistant plugins install https://github.com/vellum-ai/screenshare
 
 Then open the **screen-share** app from the workspace panel.
 
-Install it under its own name, `screenshare` — which is what the command above
-does. The plugin's routes are served under the *installed directory* name and the
-app calls `/x/plugins/screenshare/`, so an install renamed with `--name` cannot
-reach them. `init` warns when that happens, and the app says so rather than
-failing with a bare 404.
-
 ## What's in the plugin
 
 | Surface                            | What it does                                                    |
@@ -41,8 +35,8 @@ failing with a bare 404.
 
 ### Where screenshots go
 
-`<pluginDir>/data/screenshots/`, named for when they were taken and what was
-shared:
+`<workspaceDir>/plugins/screenshare/data/screenshots/`, named for when they were
+taken and what was shared:
 
 ```
 screenshot-20260801-161500-screen-1.png

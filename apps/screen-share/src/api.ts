@@ -1,18 +1,9 @@
 /**
  * Calls into this plugin's own routes, through the host's authenticated bridge.
  *
- * Paths are written as they are served — `/x/plugins/<name>/…`; the bridge
+ * Paths are written as they are served — `/x/plugins/screenshare/…`; the bridge
  * prepends the `/v1` API prefix. The global `fetch` is not an option: the app's
  * origin is sandboxed and carries neither the gateway URL nor auth.
- *
- * ## The namespace
- *
- * The route dispatcher matches `/x/plugins/<name>/` against the plugin's
- * *installed directory* name, not its manifest name. Those are the same here by
- * construction: the repo is `vellum-ai/screenshare`, a direct install names the
- * directory after the locator, and the manifest agrees — so `screenshare` is the
- * namespace, hardcoded. An install placed under a different directory name
- * (`--name`) cannot reach these routes, and says so rather than 404ing silently.
  */
 
 import { bridge } from "./vellum.js";
@@ -29,10 +20,7 @@ export interface StoredScreenshot {
   capturedAt: string;
 }
 
-/**
- * Where this plugin's routes are served. Must match the installed directory
- * name; `init` logs the resolved namespace and warns when it differs.
- */
+/** Where this plugin's routes are served. */
 const ROUTE_BASE = "/x/plugins/screenshare";
 
 export const FALLBACK_SETTINGS: Settings = {
@@ -52,11 +40,7 @@ function requireBridge() {
 
 /**
  * Read a JSON body, turning a non-2xx into a thrown error that says what was
- * being attempted.
- *
- * A 404 gets the namespace explanation attached: it is the one failure whose
- * cause is not in the response, and the symptom (a route call that 404s while the
- * app itself loads fine) is otherwise opaque.
+ * being attempted — the status alone does not tell the user which call failed.
  */
 async function readJson(
   response: {
@@ -81,13 +65,7 @@ async function readJson(
     // Non-JSON error body; the status alone will have to do.
   }
 
-  const hint =
-    response.status === 404
-      ? ` — no route at ${ROUTE_BASE}. The plugin has to be installed as "screenshare"; routes are served under the installed directory name.`
-      : "";
-  throw new Error(
-    `Could not ${attempting} (HTTP ${response.status}${detail})${hint}`,
-  );
+  throw new Error(`Could not ${attempting} (HTTP ${response.status}${detail})`);
 }
 
 /**
